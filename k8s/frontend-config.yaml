@@ -17,10 +17,144 @@ data:
 
         location /items {
             proxy_pass http://backend:8000;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection 'upgrade';
             proxy_set_header Host $host;
+            proxy_cache_bypass $http_upgrade;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         }
     }
   index.html: |
-    <!-- Dán code giao diện HTML/Tailwind mới nhất của bạn vào đây -->
+    <!DOCTYPE html>
+    <html lang="vi" class="dark">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Zero-Trust Enterprise Microsegmentation Dashboard</title>
+        <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    </head>
+    <body class="bg-gray-950 text-gray-100 font-sans antialiased min-h-screen">
+        <nav class="bg-gray-900 border-b border-gray-800 sticky top-0 z-50 px-6 py-4 shadow-xl">
+            <div class="max-w-7xl mx-auto flex justify-between items-center">
+                <div class="flex items-center space-x-3">
+                    <div class="p-2.5 bg-indigo-600 bg-opacity-20 border border-indigo-500 rounded-xl text-indigo-400">
+                        <i class="fa-solid fa-shield-halved text-xl"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-lg font-bold tracking-tight text-white">Zero-Trust Microsegmentation Lab</h1>
+                        <p class="text-xs text-gray-400">Kubernetes Security Operations Center (SOC)</p>
+                    </div>
+                </div>
+            </div>
+        </nav>
+        <main class="max-w-7xl mx-auto px-6 py-8">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <div class="bg-gray-900 border border-gray-800 p-6 rounded-2xl shadow-lg h-fit">
+                    <h2 class="text-base font-bold text-white mb-5 flex items-center gap-2.5 border-b border-gray-800 pb-4">
+                        <div class="p-2 bg-indigo-600 rounded-lg text-white text-sm"><i class="fa-solid fa-plus"></i></div> 
+                        Thêm Sản Phẩm Mới
+                    </h2>
+                    <form id="productForm" onsubmit="addProduct(event)" class="space-y-4">
+                        <div>
+                            <label class="block text-gray-400 text-xs font-semibold uppercase tracking-wider mb-2">Tên sản phẩm</label>
+                            <input type="text" id="name" required class="w-full bg-gray-950 border border-gray-800 text-white placeholder-gray-500 px-4 py-3 rounded-xl focus:outline-none focus:border-indigo-500 text-sm transition" style="color: #ffffff !important;" placeholder="Nhập tên sản phẩm...">
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 text-xs font-semibold uppercase tracking-wider mb-2">Giá tiền (VNĐ)</label>
+                            <input type="number" step="any" id="price" required class="w-full bg-gray-950 border border-gray-800 text-white placeholder-gray-500 px-4 py-3 rounded-xl focus:outline-none focus:border-indigo-500 text-sm transition" style="color: #ffffff !important;" placeholder="Nhập giá tiền...">
+                        </div>
+                        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-4 rounded-xl transition duration-200 shadow-lg flex items-center justify-center space-x-2 text-sm">
+                            <i class="fa-solid fa-cloud-arrow-up"></i>
+                            <span>Lưu dữ liệu qua API</span>
+                        </button>
+                    </form>
+                    <div id="statusMsg" class="mt-4 text-sm text-center font-semibold"></div>
+                </div>
+                <div class="bg-gray-900 border border-gray-800 p-6 rounded-2xl shadow-lg lg:col-span-2">
+                    <div class="flex justify-between items-center mb-6 border-b border-gray-800 pb-4">
+                        <h2 class="text-base font-bold text-white flex items-center gap-2.5">
+                            <div class="p-2 bg-emerald-600 rounded-lg text-white text-sm"><i class="fa-solid fa-table"></i></div>
+                            Danh Sách Sản Phẩm (PostgreSQL Cluster)
+                        </h2>
+                        <button onclick="loadProducts()" class="bg-gray-800 hover:bg-gray-700 text-gray-300 px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 border border-gray-700">
+                            <i class="fa-solid fa-rotate"></i>
+                            <span>Làm mới</span>
+                        </button>
+                    </div>
+                    <div class="overflow-x-auto rounded-xl border border-gray-800">
+                        <table class="min-w-full bg-gray-950 text-left text-sm">
+                            <thead class="bg-gray-900 text-gray-400 text-xs uppercase font-semibold border-b border-gray-800">
+                                <tr>
+                                    <th class="py-3.5 px-4">ID</th>
+                                    <th class="py-3.5 px-4">Tên sản phẩm</th>
+                                    <th class="py-3.5 px-4">Giá (VNĐ)</th>
+                                    <th class="py-3.5 px-4 text-center">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="productTableBody" class="divide-y divide-gray-900 text-gray-300">
+                                <tr><td colspan="4" class="text-center py-8 text-gray-500">Đang đồng bộ dữ liệu bảo mật từ database...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </main>
+        <script>
+            async function loadProducts() {
+                try {
+                    const res = await fetch('/items');
+                    const items = await res.json();
+                    const tbody = document.getElementById('productTableBody');
+                    tbody.innerHTML = '';
+                    if (items.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="4" class="text-center py-8 text-gray-500">Chưa có bản ghi dữ liệu nào.</td></tr>';
+                        return;
+                    }
+                    items.forEach(i => {
+                        tbody.innerHTML += `
+                            <tr class="hover:bg-gray-900 transition">
+                                <td class="py-4 px-4 text-gray-400 font-mono">#${i.id}</td>
+                                <td class="py-4 px-4 font-semibold text-white">${i.name}</td>
+                                <td class="py-4 px-4 text-emerald-400 font-bold">${Number(i.price).toLocaleString()} đ</td>
+                                <td class="py-4 px-4 text-center">
+                                    <button onclick="deleteProduct(${i.id})" class="text-red-400 hover:text-red-300 bg-red-950 hover:bg-red-900 border border-red-800 p-2 rounded-xl transition shadow-sm"><i class="fa-solid fa-trash-can text-xs"></i></button>
+                                </td>
+                            </tr>`;
+                    });
+                } catch (e) { console.error(e); }
+            }
+            async function addProduct(e) {
+                e.preventDefault();
+                const name = document.getElementById('name').value;
+                const price = parseFloat(document.getElementById('price').value);
+                const msg = document.getElementById('statusMsg');
+                try {
+                    const res = await fetch('/items', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name, price })
+                    });
+                    if (res.ok) {
+                        msg.className = "mt-4 text-sm text-center font-semibold text-emerald-400";
+                        msg.innerText = "✨ Thêm sản phẩm thành công!";
+                        document.getElementById('productForm').reset();
+                        loadProducts();
+                        setTimeout(() => msg.innerText = "", 3000);
+                    } else { throw new Error(); }
+                } catch (err) {
+                    msg.className = "mt-4 text-sm text-center font-semibold text-red-400";
+                    msg.innerText = "❌ Thêm thất bại!";
+                }
+            }
+            async function deleteProduct(id) {
+                if (!confirm(`Xóa bản ghi #${id}?`)) return;
+                const res = await fetch(`/items/${id}`, { method: 'DELETE' });
+                if (res.ok) loadProducts();
+            }
+            loadProducts();
+        </script>
+    </body>
+    </html>

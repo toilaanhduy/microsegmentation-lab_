@@ -1,24 +1,34 @@
-version: '3.8'
+# Mô hình 3 tầng với 3 mạng bridge tách biệt (Microsegmentation)
+#   frontend_net : tầng Web, duy nhất mạng này được ra Internet và publish cổng 80
+#   backend_net  : frontend <-> backend (internal, không ra Internet)
+#   data_net     : backend  <-> database (internal, không ra Internet)
+# Frontend KHÔNG chung mạng với database  => không thể truy cập DB trực tiếp.
+# Thông tin đăng nhập DB đọc từ file .env (xem .env.example), không ghi cứng trong file này.
 
 networks:
   frontend_net:
     driver: bridge
+  backend_net:
+    driver: bridge
+    internal: true # Chặn Egress/Ingress ra Internet và các mạng khác
   data_net:
     driver: bridge
-    internal: true # Chặn hoàn toàn Egress/Ingress ra Internet và các mạng khác
+    internal: true # Chặn Egress/Ingress ra Internet và các mạng khác
 
 services:
   database:
     image: postgres:15-alpine
     container_name: tier3-database
     environment:
-      POSTGRES_USER: dbuser
-      POSTGRES_PASSWORD: securepass
-      POSTGRES_DB: appdb
+      POSTGRES_USER: ${POSTGRES_USER:?Thiếu POSTGRES_USER trong file .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong file .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Thiếu POSTGRES_DB trong file .env}
     networks:
       - data_net
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dbuser -d appdb"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -27,15 +37,24 @@ services:
     build: ./backend
     container_name: tier2-backend
     environment:
-      DATABASE_URL: "postgresql://dbuser:securepass@database:5432/appdb"
+      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@database:5432/${POSTGRES_DB}"
     networks:
-      - frontend_net
+      - backend_net
       - data_net
+    # Củng cố container: hệ thống tệp chỉ đọc, bỏ toàn bộ capability, chặn leo thang đặc quyền
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       database:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "nc -z 127.0.0.1 8000 || exit 1"]
+      # Image python:slim không có netcat, dùng Python để gọi /health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -50,6 +69,9 @@ services:
       - ./frontend/index.html:/usr/share/nginx/html/index.html:ro
     networks:
       - frontend_net
+      - backend_net
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       backend:
         condition: service_healthy

@@ -1,0 +1,213 @@
+name: Enterprise CI/CD Pipeline
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KIND_VERSION: v0.24.0
+  CALICO_VERSION: v3.28.2
+  CILIUM_VERSION: 1.16.3
+
+jobs:
+  # ---------------------------------------------------------------
+  # 1. Build, kiểm tra cú pháp và quét bảo mật
+  # ---------------------------------------------------------------
+  build-and-scan:
+    name: Build và quét bảo mật
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - name: Checkout mã nguồn
+      uses: actions/checkout@v4
+
+    - name: Thiết lập Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+        cache: pip
+        cache-dependency-path: backend/requirements.txt
+
+    - name: Cài dependencies và kiểm tra cú pháp backend
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r backend/requirements.txt
+        python -m py_compile backend/main.py
+
+    - name: Kiểm tra cú pháp YAML, script và Compose
+      run: |
+        pip install pyyaml
+        python - <<'PY'
+        import glob, sys, yaml
+        files = (glob.glob("k8s/**/*.y*ml", recursive=True) + glob.glob("kind/*.y*ml")
+                 + glob.glob(".github/workflows/*.y*ml") + ["docker-compose.yml"])
+        for f in files:
+            list(yaml.safe_load_all(open(f, encoding="utf-8")))
+            print("OK  ", f)
+        PY
+        bash -n verify-microsegmentation.sh
+        bash -n verify-l7.sh
+        bash -n scripts/ci-deploy.sh
+        cp .env.example .env
+        docker compose config -q
+
+    - name: Build Docker image backend
+      run: docker build -t microsegmentation-lab-backend:ci ./backend
+
+    - name: Xác nhận container chạy bằng người dùng không phải root
+      run: |
+        uid=$(docker run --rm --entrypoint id microsegmentation-lab-backend:ci -u)
+        echo "UID trong container: $uid"
+        test "$uid" != "0"
+
+    - name: Trivy - quét bí mật bị lộ trong mã nguồn
+      uses: aquasecurity/trivy-action@0.28.0
+      with:
+        scan-type: fs
+        scan-ref: .
+        scanners: secret
+        skip-files: "k8s/secret.example.yaml,.env.example"
+        exit-code: '1'
+
+    - name: Trivy - báo cáo lỗ hổng image (HIGH, CRITICAL)
+      uses: aquasecurity/trivy-action@0.28.0
+      with:
+        image-ref: microsegmentation-lab-backend:ci
+        format: table
+        severity: HIGH,CRITICAL
+        ignore-unfixed: true
+        exit-code: '0'
+
+    - name: Trivy - chặn pipeline nếu có lỗ hổng CRITICAL đã có bản vá
+      uses: aquasecurity/trivy-action@0.28.0
+      with:
+        image-ref: microsegmentation-lab-backend:ci
+        format: table
+        severity: CRITICAL
+        ignore-unfixed: true
+        exit-code: '1'
+
+    - name: Trivy - quét cấu hình (K8s manifest, Dockerfile, Compose)
+      uses: aquasecurity/trivy-action@0.28.0
+      with:
+        scan-type: config
+        scan-ref: .
+        format: table
+        severity: HIGH,CRITICAL
+        exit-code: '0'
+
+  # ---------------------------------------------------------------
+  # 2. Kiểm thử NetworkPolicy L3/L4 trên kind + Calico
+  # ---------------------------------------------------------------
+  policy-test-calico:
+    name: NetworkPolicy L4 (kind + Calico)
+    needs: build-and-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - name: Checkout mã nguồn
+      uses: actions/checkout@v4
+
+    - name: Đảm bảo có kind
+      run: |
+        if ! command -v kind >/dev/null 2>&1; then
+          curl -sSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x kind && sudo mv kind /usr/local/bin/kind
+        fi
+        kind version
+
+    - name: Tạo cluster kind (tắt CNI mặc định)
+      run: kind create cluster --name microseg --config kind/calico.yaml --wait 0s
+
+    - name: Cài Calico
+      run: |
+        kubectl apply -f "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/calico.yaml"
+        kubectl -n kube-system rollout status daemonset/calico-node --timeout=300s
+        kubectl wait --for=condition=Ready nodes --all --timeout=300s
+
+    - name: Triển khai ứng dụng
+      run: bash scripts/ci-deploy.sh microseg
+
+    - name: Áp dụng NetworkPolicy
+      run: |
+        kubectl apply -f k8s/policies.yaml
+        sleep 10
+
+    - name: Kiểm thử NetworkPolicy (STRICT)
+      run: STRICT=1 bash verify-microsegmentation.sh
+
+    - name: Thu thập thông tin khi lỗi
+      if: failure()
+      run: |
+        kubectl get pods -A -o wide || true
+        kubectl describe pods -n micro-app || true
+        kubectl logs -n micro-app deploy/backend --tail=100 || true
+        kubectl get networkpolicy -n micro-app || true
+
+  # ---------------------------------------------------------------
+  # 3. Kiểm thử NetworkPolicy L7 (HTTP method/path) trên kind + Cilium
+  # ---------------------------------------------------------------
+  policy-test-cilium-l7:
+    name: NetworkPolicy L7 (kind + Cilium)
+    needs: build-and-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+    - name: Checkout mã nguồn
+      uses: actions/checkout@v4
+
+    - name: Đảm bảo có kind
+      run: |
+        if ! command -v kind >/dev/null 2>&1; then
+          curl -sSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x kind && sudo mv kind /usr/local/bin/kind
+        fi
+        kind version
+
+    - name: Tạo cluster kind (tắt CNI mặc định)
+      run: kind create cluster --name microseg-l7 --config kind/cilium.yaml --wait 0s
+
+    - name: Cài Cilium bằng Helm
+      run: |
+        helm repo add cilium https://helm.cilium.io/
+        helm repo update
+        helm install cilium cilium/cilium --version "${CILIUM_VERSION}" \
+          --namespace kube-system \
+          --set image.pullPolicy=IfNotPresent \
+          --set ipam.mode=kubernetes \
+          --set operator.replicas=1 \
+          --wait --timeout 10m
+        kubectl wait --for=condition=Ready nodes --all --timeout=300s
+        kubectl wait --for=condition=Established crd/ciliumnetworkpolicies.cilium.io --timeout=120s
+
+    - name: Triển khai ứng dụng
+      run: bash scripts/ci-deploy.sh microseg-l7
+
+    - name: Áp dụng policy L7 (thay cho policies.yaml)
+      run: |
+        kubectl apply -f k8s/l7/policies-l7.yaml
+        sleep 15
+
+    - name: Kiểm thử L3/L4 (STRICT)
+      run: STRICT=1 bash verify-microsegmentation.sh
+
+    - name: Kiểm thử L7 theo HTTP method/path (STRICT)
+      run: STRICT=1 bash verify-l7.sh
+
+    - name: Thu thập thông tin khi lỗi
+      if: failure()
+      run: |
+        kubectl get pods -A -o wide || true
+        kubectl -n kube-system logs ds/cilium --tail=80 || true
+        kubectl get ciliumnetworkpolicy -n micro-app -o yaml || true
+        kubectl logs -n micro-app deploy/backend --tail=100 || true

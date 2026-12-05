@@ -1,0 +1,130 @@
+# =====================================================================
+#  NetworkPolicy L7 (Cilium): lọc theo HTTP method + path ở hop Frontend -> Backend
+#  Dùng THAY CHO k8s/policies.yaml trong cluster chạy Cilium (không apply cả hai).
+#
+#  Vì sao phải thay backend-policy: Cilium gộp các policy theo kiểu cộng dồn. Nếu còn
+#  NetworkPolicy chuẩn cho phép frontend -> backend:8000 ở L4 (không giới hạn HTTP) thì
+#  quy tắc L4 đó sẽ "cho phép tất cả" và làm vô hiệu hóa quy tắc L7 bên dưới.
+# =====================================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: micro-app
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: micro-app
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector: {}
+      podSelector:
+        matchExpressions:
+        - key: k8s-app
+          operator: In
+          values: ["kube-dns", "coredns"]
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frontend-policy
+  namespace: micro-app
+spec:
+  podSelector:
+    matchLabels:
+      app: frontend
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - ports:
+    - protocol: TCP
+      port: 80
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app: backend
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: database-policy
+  namespace: micro-app
+spec:
+  podSelector:
+    matchLabels:
+      app: database
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: backend
+    ports:
+    - protocol: TCP
+      port: 5432
+  egress: []
+---
+# Backend: ingress chỉ cho frontend gọi ĐÚNG các method + path của ứng dụng; egress chỉ tới database
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: backend-l7
+  namespace: micro-app
+spec:
+  description: "Chỉ frontend được gọi backend, và chỉ với các HTTP method/path hợp lệ"
+  endpointSelector:
+    matchLabels:
+      app: backend
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        app: frontend
+    toPorts:
+    - ports:
+      - port: "8000"
+        protocol: TCP
+      rules:
+        http:
+        - method: "GET"
+          path: "/health"
+        - method: "GET"
+          path: "/status"
+        - method: "GET"
+          path: "/items"
+        - method: "POST"
+          path: "/items"
+        - method: "POST"
+          path: "/items/update"
+        - method: "POST"
+          path: "/items/delete"
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        app: database
+    toPorts:
+    - ports:
+      - port: "5432"
+        protocol: TCP

@@ -1,0 +1,12 @@
+# Bí mật: không đưa lên Git
+.env
+k8s/secret.yaml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Công cụ
+.vscode/
+*.bak

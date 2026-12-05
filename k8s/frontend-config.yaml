@@ -8,7 +8,15 @@ data:
     server {
         listen 80;
         server_name localhost;
-        index index.html index.htm;
+        index index.html;
+        server_tokens off;
+
+        # Header bảo mật (áp dụng cho mọi phản hồi)
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
 
         location / {
             root /usr/share/nginx/html;
@@ -18,143 +26,761 @@ data:
         location /items {
             proxy_pass http://backend:8000;
             proxy_http_version 1.1;
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection 'upgrade';
+            proxy_set_header Connection "";
             proxy_set_header Host $host;
-            proxy_cache_bypass $http_upgrade;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        }
+
+        location /status {
+            proxy_pass http://backend:8000;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        }
+
+        location /health {
+            proxy_pass http://backend:8000;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_set_header Host $host;
         }
     }
   index.html: |
     <!DOCTYPE html>
-    <html lang="vi" class="dark">
+    <html lang="vi" data-theme="dark">
     <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Zero-Trust Enterprise Microsegmentation Dashboard</title>
-        <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
-        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zero-Trust Microsegmentation Lab</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%A1%EF%B8%8F%3C/text%3E%3C/svg%3E">
+    <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('theme');
+        if (!t) t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+    </script>
+    <style>
+    :root{--bg:#f3f5fa;--surface:#ffffff;--surface2:#f0f3f9;--border:#e2e8f2;--text:#0f1a2b;--muted:#64748b;
+    --primary:#4f46e5;--primary-h:#4338ca;--primary-soft:rgba(79,70,229,.10);
+    --ok:#059669;--ok-soft:rgba(5,150,105,.12);--bad:#dc2626;--bad-soft:rgba(220,38,38,.10);--warn:#b45309;--warn-soft:rgba(217,119,6,.14);
+    --shadow:0 1px 2px rgba(15,26,43,.05),0 8px 24px rgba(15,26,43,.06);--radius:14px}
+    [data-theme=dark]{--bg:#080d17;--surface:#0f1626;--surface2:#0b111f;--border:#1c2740;--text:#e7ecf5;--muted:#8b98b0;
+    --primary:#6366f1;--primary-h:#818cf8;--primary-soft:rgba(99,102,241,.16);
+    --ok:#34d399;--ok-soft:rgba(52,211,153,.12);--bad:#f87171;--bad-soft:rgba(248,113,113,.12);--warn:#fbbf24;--warn-soft:rgba(251,191,36,.12);
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.35)}
+    *{box-sizing:border-box}
+    html{color-scheme:light}
+    [data-theme=dark]{color-scheme:dark}
+    body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh;display:flex;flex-direction:column}
+    button,input,select{font:inherit;color:inherit}
+    .i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+    .i.sm{width:15px;height:15px}.i.lg{width:22px;height:22px}
+    :focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+    .wrap{width:100%;max-width:1240px;margin:0 auto;padding:0 24px}
+
+    /* header */
+    header.top{position:sticky;top:0;z-index:40;background:var(--surface);background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:saturate(1.4) blur(12px);border-bottom:1px solid var(--border)}
+    .top-in{display:flex;align-items:center;gap:20px;height:68px}
+    .brand{display:flex;align-items:center;gap:12px;min-width:0}
+    .logo{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,var(--primary),#8b5cf6);color:#fff;box-shadow:0 6px 16px rgba(99,102,241,.35)}
+    .brand h1{margin:0;font-size:16px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+    .brand p{margin:0;font-size:12px;color:var(--muted);white-space:nowrap}
+    nav.tabs{display:flex;gap:4px;margin-left:12px;background:var(--surface2);border:1px solid var(--border);padding:4px;border-radius:12px}
+    nav.tabs a{display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:9px;color:var(--muted);text-decoration:none;font-weight:600;font-size:14px;transition:.15s}
+    nav.tabs a:hover{color:var(--text)}
+    nav.tabs a.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+    .spacer{flex:1}
+    .sys{display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-size:12.5px;font-weight:600;background:var(--surface2);border:1px solid var(--border);white-space:nowrap}
+    .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+    .sys.ok .dot,.dot.ok{background:var(--ok);box-shadow:0 0 0 4px var(--ok-soft)}
+    .sys.warn .dot,.dot.warn{background:var(--warn);box-shadow:0 0 0 4px var(--warn-soft)}
+    .sys.bad .dot,.dot.bad{background:var(--bad);box-shadow:0 0 0 4px var(--bad-soft)}
+
+    /* controls */
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 16px;border-radius:10px;border:1px solid var(--border);background:var(--surface);cursor:pointer;font-weight:600;font-size:14px;transition:.15s;white-space:nowrap}
+    .btn:hover{background:var(--surface2)}
+    .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+    .btn.primary:hover{background:var(--primary-h);border-color:var(--primary-h)}
+    .btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+    .btn.ghost{background:transparent}
+    .btn[disabled]{opacity:.55;cursor:not-allowed}
+    .icon-btn{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:var(--surface);cursor:pointer;color:var(--muted);transition:.15s}
+    .icon-btn:hover{color:var(--text);background:var(--surface2)}
+    .icon-btn.danger:hover{color:var(--bad);border-color:var(--bad);background:var(--bad-soft)}
+    .icon-btn.edit:hover{color:var(--primary);border-color:var(--primary);background:var(--primary-soft)}
+    input,select{height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);width:100%;outline:none;transition:.15s}
+    input:focus,select:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+    input::placeholder{color:var(--muted)}
+    .field{position:relative}
+    .field .i{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+    .field input{padding-left:38px}
+
+    /* layout */
+    main{flex:1;padding:28px 0 40px}
+    .view{display:none;animation:fade .25s ease}
+    .view.on{display:block}
+    @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+    .page-h{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:20px;flex-wrap:wrap}
+    .page-h h2{margin:0;font-size:24px;letter-spacing:-.02em}
+    .page-h p{margin:2px 0 0;color:var(--muted);font-size:14px}
+    .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
+    .card-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px 0}
+    .card-h h3{margin:0;font-size:15px;font-weight:700}
+    .card-b{padding:18px 20px 20px}
+    .grid{display:grid;gap:18px}
+    .g4{grid-template-columns:repeat(4,1fr)}
+    .g2{grid-template-columns:1.25fr 1fr}
+    .g3{grid-template-columns:repeat(3,1fr)}
+
+    /* kpi */
+    .kpi{padding:18px 20px;display:flex;gap:14px;align-items:center}
+    .kpi .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none}
+    .kpi .lb{font-size:12.5px;color:var(--muted);font-weight:600}
+    .kpi .vl{font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.25}
+    .kpi .sb{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+    .c1{background:var(--primary-soft);color:var(--primary)}.c2{background:var(--ok-soft);color:var(--ok)}.c3{background:var(--warn-soft);color:var(--warn)}.c4{background:var(--bad-soft);color:var(--bad)}
+
+    /* charts */
+    .bars{display:flex;flex-direction:column;gap:12px}
+    .brow{display:grid;grid-template-columns:130px 1fr auto;align-items:center;gap:12px;font-size:13.5px}
+    .brow .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .track{height:10px;background:var(--surface2);border-radius:99px;overflow:hidden}
+    .fill{height:100%;border-radius:99px;background:linear-gradient(90deg,var(--primary),#8b5cf6);transition:width .6s cubic-bezier(.2,.8,.2,1)}
+    .brow .v{font-weight:700;font-variant-numeric:tabular-nums}
+    .hist{display:flex;align-items:flex-end;gap:12px;height:190px;padding-top:8px}
+    .hcol{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:6px}
+    .hbar{width:100%;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,#8b5cf6,var(--primary));min-height:4px;transition:height .6s cubic-bezier(.2,.8,.2,1)}
+    .hcol b{font-size:13px}.hcol span{font-size:11.5px;color:var(--muted);text-align:center;line-height:1.2}
+    .recent{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+    .recent li{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px dashed var(--border)}
+    .recent li:last-child{border:0}
+    .recent .m{flex:1;min-width:0}.recent .m b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}.recent .m small{color:var(--muted)}
+
+    /* table */
+    .toolbar{display:flex;gap:10px;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid var(--border);align-items:center}
+    .toolbar .field{flex:1 1 240px;min-width:200px}
+    .toolbar .num{width:130px}
+    .toolbar .sel{width:170px}
+    .tw{overflow-x:auto}
+    table{width:100%;border-collapse:collapse;font-size:14px}
+    th{position:sticky;top:0;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700;padding:12px 20px;background:var(--surface2);border-bottom:1px solid var(--border);white-space:nowrap;user-select:none}
+    th.s{cursor:pointer}th.s:hover{color:var(--text)}
+    th .ar{opacity:.35;margin-left:4px}th.act-s .ar{opacity:1;color:var(--primary)}
+    td{padding:12px 20px;border-bottom:1px solid var(--border);vertical-align:middle}
+    tbody tr{transition:background .12s}
+    tbody tr:hover{background:var(--surface2)}
+    tbody tr:last-child td{border-bottom:0}
+    td.stt{color:var(--muted);font-variant-numeric:tabular-nums;width:70px}
+    td.pr{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+    td.dt{color:var(--muted);white-space:nowrap;font-size:13px}
+    td.ac{text-align:right;white-space:nowrap;width:1%}
+    td.ac .icon-btn+.icon-btn{margin-left:6px}
+    .pn{display:flex;align-items:center;gap:12px;min-width:0}
+    .pn span{font-weight:600;overflow:hidden;text-overflow:ellipsis;max-width:380px}
+    .av{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:14px;flex:none}
+    .pag{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;border-top:1px solid var(--border);flex-wrap:wrap}
+    .pag .info{color:var(--muted);font-size:13px}
+    .pg{display:flex;gap:4px;align-items:center}
+    .pg button{min-width:34px;height:34px;padding:0 8px;border-radius:9px;border:1px solid transparent;background:transparent;cursor:pointer;font-weight:600;color:var(--muted)}
+    .pg button:hover:not([disabled]){background:var(--surface2);color:var(--text)}
+    .pg button.on{background:var(--primary);color:#fff}
+    .pg button[disabled]{opacity:.35;cursor:not-allowed}
+    .empty{padding:56px 20px;text-align:center;color:var(--muted)}
+    .empty .eb{width:60px;height:60px;border-radius:18px;margin:0 auto 14px;display:grid;place-items:center;background:var(--primary-soft);color:var(--primary)}
+    .empty h4{margin:0 0 4px;color:var(--text);font-size:16px}
+    .empty .btn{margin-top:16px}
+    .sk td div{height:14px;border-radius:6px;background:linear-gradient(90deg,var(--surface2),var(--border),var(--surface2));background-size:200% 100%;animation:sh 1.2s infinite}
+    @keyframes sh{from{background-position:200% 0}to{background-position:-200% 0}}
+    .banner{display:flex;align-items:center;gap:12px;padding:12px 16px;margin-bottom:16px;border-radius:12px;background:var(--bad-soft);color:var(--bad);font-weight:600;font-size:14px}
+    .banner .btn{margin-left:auto;height:32px}
+
+    /* pills */
+    .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;letter-spacing:.02em}
+    .pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.bad{background:var(--bad-soft);color:var(--bad)}.pill.warn{background:var(--warn-soft);color:var(--warn)}
+    .seg{display:inline-flex;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:3px}
+    .seg button{border:0;background:transparent;padding:5px 12px;border-radius:7px;cursor:pointer;font-weight:600;font-size:13px;color:var(--muted)}
+    .seg button.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+
+    /* security */
+    .flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap}
+    .node{flex:1 1 160px;min-width:160px;padding:16px;border:1px solid var(--border);border-radius:14px;background:var(--surface2);text-align:center}
+    .node .ni{width:44px;height:44px;margin:0 auto 10px;border-radius:12px;display:grid;place-items:center}
+    .node b{display:block}.node small{display:block;color:var(--muted);font-size:12px;margin-bottom:8px}
+    .node .st{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700}
+    .node .lat{display:block;margin-top:4px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+    .arrow{display:grid;place-items:center;width:44px;color:var(--muted);flex:none}
+    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+    .stat{padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--surface2)}
+    .stat small{display:block;color:var(--muted);font-weight:600;font-size:12px}
+    .stat b{display:block;font-size:16px;margin-top:2px;word-break:break-all}
+    code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+    .chip{display:inline-block;padding:2px 8px;border-radius:7px;background:var(--surface2);border:1px solid var(--border);font-weight:600}
+    .note{margin:14px 0 0;color:var(--muted);font-size:13px}
+
+    /* modal + toast */
+    .overlay{position:fixed;inset:0;z-index:60;background:rgba(5,9,18,.55);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px;animation:fade .15s}
+    .overlay[hidden]{display:none}
+    .modal{width:100%;max-width:440px;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 24px 60px rgba(0,0,0,.4);padding:22px}
+    .modal-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+    .modal-h h3{margin:0;font-size:18px}
+    .modal label{display:block;font-size:13px;font-weight:600;margin:12px 0 6px}
+    .modal .err{color:var(--bad);font-size:12.5px;min-height:18px;margin-top:4px}
+    .modal .hint{color:var(--muted);font-size:13px;min-height:20px}
+    .modal-f{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+    .modal p{margin:0;color:var(--muted)}
+    .modal .wi{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;margin-bottom:12px}
+    #toasts{position:fixed;right:20px;bottom:20px;z-index:80;display:flex;flex-direction:column;gap:10px;pointer-events:none}
+    .toast{display:flex;align-items:center;gap:10px;min-width:260px;max-width:380px;padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-weight:600;font-size:14px;animation:tin .25s cubic-bezier(.2,.8,.2,1);pointer-events:auto}
+    .toast .ti{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;flex:none}
+    .toast.ok .ti{background:var(--ok-soft);color:var(--ok)}.toast.bad .ti{background:var(--bad-soft);color:var(--bad)}.toast.info .ti{background:var(--primary-soft);color:var(--primary)}
+    @keyframes tin{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+    footer{border-top:1px solid var(--border);padding:18px 0;color:var(--muted);font-size:13px}
+    footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+    @media(max-width:1000px){.g4{grid-template-columns:repeat(2,1fr)}.g2,.g3{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.brand p{display:none}}
+    @media(max-width:720px){.top-in{flex-wrap:wrap;height:auto;padding:12px 0;gap:10px}nav.tabs{order:3;width:100%;margin:0;overflow-x:auto}.sys span.t{display:none}.wrap{padding:0 14px}.g4{grid-template-columns:1fr}.arrow{display:none}.node{margin-bottom:10px}.brow{grid-template-columns:90px 1fr auto}}
+    @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+    </style>
     </head>
-    <body class="bg-gray-950 text-gray-100 font-sans antialiased min-h-screen">
-        <nav class="bg-gray-900 border-b border-gray-800 sticky top-0 z-50 px-6 py-4 shadow-xl">
-            <div class="max-w-7xl mx-auto flex justify-between items-center">
-                <div class="flex items-center space-x-3">
-                    <div class="p-2.5 bg-indigo-600 bg-opacity-20 border border-indigo-500 rounded-xl text-indigo-400">
-                        <i class="fa-solid fa-shield-halved text-xl"></i>
-                    </div>
-                    <div>
-                        <h1 class="text-lg font-bold tracking-tight text-white">Zero-Trust Microsegmentation Lab</h1>
-                        <p class="text-xs text-gray-400">Kubernetes Security Operations Center (SOC)</p>
-                    </div>
-                </div>
-            </div>
+    <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></symbol>
+    <symbol id="i-trend" viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    </defs>
+    </svg>
+
+    <header class="top">
+      <div class="wrap top-in">
+        <div class="brand">
+          <div class="logo"><svg class="i lg"><use href="#i-shield"/></svg></div>
+          <div><h1>Zero-Trust Microsegmentation Lab</h1><p>Kubernetes Security Operations Center</p></div>
+        </div>
+        <nav class="tabs" aria-label="Điều hướng">
+          <a href="#overview" data-tab="overview"><svg class="i sm"><use href="#i-grid"/></svg>Tổng quan</a>
+          <a href="#products" data-tab="products"><svg class="i sm"><use href="#i-list"/></svg>Sản phẩm</a>
+          <a href="#security" data-tab="security"><svg class="i sm"><use href="#i-lock"/></svg>Bảo mật</a>
         </nav>
-        <main class="max-w-7xl mx-auto px-6 py-8">
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                <div class="bg-gray-900 border border-gray-800 p-6 rounded-2xl shadow-lg h-fit">
-                    <h2 class="text-base font-bold text-white mb-5 flex items-center gap-2.5 border-b border-gray-800 pb-4">
-                        <div class="p-2 bg-indigo-600 rounded-lg text-white text-sm"><i class="fa-solid fa-plus"></i></div> 
-                        Thêm Sản Phẩm Mới
-                    </h2>
-                    <form id="productForm" onsubmit="addProduct(event)" class="space-y-4">
-                        <div>
-                            <label class="block text-gray-400 text-xs font-semibold uppercase tracking-wider mb-2">Tên sản phẩm</label>
-                            <input type="text" id="name" required class="w-full bg-gray-950 border border-gray-800 text-white placeholder-gray-500 px-4 py-3 rounded-xl focus:outline-none focus:border-indigo-500 text-sm transition" style="color: #ffffff !important;" placeholder="Nhập tên sản phẩm...">
-                        </div>
-                        <div>
-                            <label class="block text-gray-400 text-xs font-semibold uppercase tracking-wider mb-2">Giá tiền (VNĐ)</label>
-                            <input type="number" step="any" id="price" required class="w-full bg-gray-950 border border-gray-800 text-white placeholder-gray-500 px-4 py-3 rounded-xl focus:outline-none focus:border-indigo-500 text-sm transition" style="color: #ffffff !important;" placeholder="Nhập giá tiền...">
-                        </div>
-                        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-4 rounded-xl transition duration-200 shadow-lg flex items-center justify-center space-x-2 text-sm">
-                            <i class="fa-solid fa-cloud-arrow-up"></i>
-                            <span>Lưu dữ liệu qua API</span>
-                        </button>
-                    </form>
-                    <div id="statusMsg" class="mt-4 text-sm text-center font-semibold"></div>
-                </div>
-                <div class="bg-gray-900 border border-gray-800 p-6 rounded-2xl shadow-lg lg:col-span-2">
-                    <div class="flex justify-between items-center mb-6 border-b border-gray-800 pb-4">
-                        <h2 class="text-base font-bold text-white flex items-center gap-2.5">
-                            <div class="p-2 bg-emerald-600 rounded-lg text-white text-sm"><i class="fa-solid fa-table"></i></div>
-                            Danh Sách Sản Phẩm (PostgreSQL Cluster)
-                        </h2>
-                        <button onclick="loadProducts()" class="bg-gray-800 hover:bg-gray-700 text-gray-300 px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 border border-gray-700">
-                            <i class="fa-solid fa-rotate"></i>
-                            <span>Làm mới</span>
-                        </button>
-                    </div>
-                    <div class="overflow-x-auto rounded-xl border border-gray-800">
-                        <table class="min-w-full bg-gray-950 text-left text-sm">
-                            <thead class="bg-gray-900 text-gray-400 text-xs uppercase font-semibold border-b border-gray-800">
-                                <tr>
-                                    <th class="py-3.5 px-4">ID</th>
-                                    <th class="py-3.5 px-4">Tên sản phẩm</th>
-                                    <th class="py-3.5 px-4">Giá (VNĐ)</th>
-                                    <th class="py-3.5 px-4 text-center">Thao tác</th>
-                                </tr>
-                            </thead>
-                            <tbody id="productTableBody" class="divide-y divide-gray-900 text-gray-300">
-                                <tr><td colspan="4" class="text-center py-8 text-gray-500">Đang đồng bộ dữ liệu bảo mật từ database...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+        <div class="spacer"></div>
+        <div class="sys" id="sysPill" title="Trạng thái hệ thống"><span class="dot"></span><span class="t" id="sysText">Đang kiểm tra…</span></div>
+        <button class="icon-btn" id="themeBtn" aria-label="Chuyển giao diện sáng/tối" title="Chuyển sáng/tối"><svg class="i"><use href="#i-sun"/></svg></button>
+      </div>
+    </header>
+
+    <main>
+    <div class="wrap">
+
+      <!-- ===== TỔNG QUAN ===== -->
+      <section class="view" id="v-overview">
+        <div class="page-h">
+          <div><h2>Tổng quan</h2><p>Số liệu thời gian thực từ cụm PostgreSQL qua backend FastAPI.</p></div>
+          <div style="display:flex;gap:10px"><button class="btn" id="ovRefresh"><svg class="i sm"><use href="#i-refresh"/></svg>Làm mới</button><button class="btn primary" data-add><svg class="i sm"><use href="#i-plus"/></svg>Thêm sản phẩm</button></div>
+        </div>
+        <div class="grid g4" id="kpis"></div>
+        <div class="grid g2" style="margin-top:18px">
+          <div class="card"><div class="card-h"><h3>Top sản phẩm theo giá</h3></div><div class="card-b" id="chTop"></div></div>
+          <div class="card"><div class="card-h"><h3>Thêm gần đây</h3></div><div class="card-b" id="chRecent"></div></div>
+        </div>
+        <div class="card" style="margin-top:18px"><div class="card-h"><h3>Phân bố theo khoảng giá</h3><span class="pill ok" id="histCount"></span></div><div class="card-b" id="chHist"></div></div>
+      </section>
+
+      <!-- ===== SẢN PHẨM ===== -->
+      <section class="view" id="v-products">
+        <div class="page-h">
+          <div><h2>Quản lý sản phẩm</h2><p>Thêm, sửa, xóa, tìm kiếm và xuất dữ liệu.</p></div>
+          <div style="display:flex;gap:10px"><button class="btn" id="btnCsv"><svg class="i sm"><use href="#i-download"/></svg>Xuất CSV</button><button class="btn primary" data-add><svg class="i sm"><use href="#i-plus"/></svg>Thêm sản phẩm</button></div>
+        </div>
+        <div id="errBox"></div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="field"><svg class="i sm"><use href="#i-search"/></svg><input id="fQ" type="search" placeholder="Tìm theo tên sản phẩm…  (phím /)" autocomplete="off"></div>
+            <input class="num" id="fMin" type="number" min="0" step="any" placeholder="Giá từ">
+            <input class="num" id="fMax" type="number" min="0" step="any" placeholder="Giá đến">
+            <select class="sel" id="fSort" aria-label="Sắp xếp">
+              <option value="id:desc">Mới nhất</option><option value="id:asc">Cũ nhất</option>
+              <option value="price:desc">Giá giảm dần</option><option value="price:asc">Giá tăng dần</option>
+              <option value="name:asc">Tên A → Z</option><option value="name:desc">Tên Z → A</option>
+            </select>
+            <button class="btn ghost" id="fClear" title="Xóa bộ lọc">Xóa lọc</button>
+          </div>
+          <div class="tw">
+            <table>
+              <thead><tr>
+                <th>STT</th>
+                <th class="s" data-sort="name">Tên sản phẩm<span class="ar"></span></th>
+                <th class="s" data-sort="price">Giá (VNĐ)<span class="ar"></span></th>
+                <th class="s" data-sort="id">Ngày tạo<span class="ar"></span></th>
+                <th style="text-align:right">Thao tác</th>
+              </tr></thead>
+              <tbody id="tbody"></tbody>
+            </table>
+          </div>
+          <div id="empty"></div>
+          <div class="pag" id="pag">
+            <div class="info" id="pInfo"></div>
+            <div style="display:flex;align-items:center;gap:12px">
+              <select id="fSize" style="width:120px" aria-label="Số dòng mỗi trang"><option>5</option><option selected>10</option><option>20</option><option>50</option></select>
+              <div class="pg" id="pg"></div>
             </div>
-        </main>
-        <script>
-            async function loadProducts() {
-                try {
-                    const res = await fetch('/items');
-                    const items = await res.json();
-                    const tbody = document.getElementById('productTableBody');
-                    tbody.innerHTML = '';
-                    if (items.length === 0) {
-                        tbody.innerHTML = '<tr><td colspan="4" class="text-center py-8 text-gray-500">Chưa có bản ghi dữ liệu nào.</td></tr>';
-                        return;
-                    }
-                    items.forEach(i => {
-                        tbody.innerHTML += `
-                            <tr class="hover:bg-gray-900 transition">
-                                <td class="py-4 px-4 text-gray-400 font-mono">#${i.id}</td>
-                                <td class="py-4 px-4 font-semibold text-white">${i.name}</td>
-                                <td class="py-4 px-4 text-emerald-400 font-bold">${Number(i.price).toLocaleString()} đ</td>
-                                <td class="py-4 px-4 text-center">
-                                    <button onclick="deleteProduct(${i.id})" class="text-red-400 hover:text-red-300 bg-red-950 hover:bg-red-900 border border-red-800 p-2 rounded-xl transition shadow-sm"><i class="fa-solid fa-trash-can text-xs"></i></button>
-                                </td>
-                            </tr>`;
-                    });
-                } catch (e) { console.error(e); }
-            }
-            async function addProduct(e) {
-                e.preventDefault();
-                const name = document.getElementById('name').value;
-                const price = parseFloat(document.getElementById('price').value);
-                const msg = document.getElementById('statusMsg');
-                try {
-                    const res = await fetch('/items', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ name, price })
-                    });
-                    if (res.ok) {
-                        msg.className = "mt-4 text-sm text-center font-semibold text-emerald-400";
-                        msg.innerText = "✨ Thêm sản phẩm thành công!";
-                        document.getElementById('productForm').reset();
-                        loadProducts();
-                        setTimeout(() => msg.innerText = "", 3000);
-                    } else { throw new Error(); }
-                } catch (err) {
-                    msg.className = "mt-4 text-sm text-center font-semibold text-red-400";
-                    msg.innerText = "❌ Thêm thất bại!";
-                }
-            }
-            async function deleteProduct(id) {
-                if (!confirm(`Xóa bản ghi #${id}?`)) return;
-                const res = await fetch(`/items/${id}`, { method: 'DELETE' });
-                if (res.ok) loadProducts();
-            }
-            loadProducts();
-        </script>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== BẢO MẬT ===== -->
+      <section class="view" id="v-security">
+        <div class="page-h">
+          <div><h2>Bảo mật &amp; trạng thái hệ thống</h2><p>Luồng được phép theo NetworkPolicy Default-Deny và kiểm tra kết nối trực tiếp.</p></div>
+          <button class="btn" id="secRefresh"><svg class="i sm"><use href="#i-refresh"/></svg>Kiểm tra lại</button>
+        </div>
+        <div class="card"><div class="card-h"><h3>Luồng kết nối thực tế</h3><span class="pill warn" id="flowPill"></span></div>
+          <div class="card-b"><div class="flow" id="flow"></div><p class="note">Mỗi nút được kiểm tra thật qua chuỗi Trình duyệt → Nginx → FastAPI → PostgreSQL. Frontend không có đường đi trực tiếp tới Database.</p></div></div>
+        <div class="card" style="margin-top:18px"><div class="card-h"><h3>Thông tin dịch vụ</h3></div><div class="card-b"><div class="stats" id="stats"></div></div></div>
+        <div class="card" style="margin-top:18px">
+          <div class="card-h"><h3>Ma trận chính sách (Source × Destination × Port)</h3>
+            <div class="seg" id="mxSeg"><button data-f="all" class="on">Tất cả</button><button data-f="allow">Cho phép</button><button data-f="deny">Chặn</button></div></div>
+          <div class="card-b" style="padding-top:12px"><div class="tw"><table>
+            <thead><tr><th>Nguồn</th><th>Đích</th><th>Cổng</th><th>Kết quả</th><th>Chính sách áp dụng</th></tr></thead>
+            <tbody id="mxBody"></tbody></table></div>
+            <p class="note">Nội dung phản ánh <span class="mono">policies.yaml</span> trong namespace <span class="mono">micro-app</span>: mặc định chặn tất cả, chỉ mở các luồng cần thiết.</p></div>
+        </div>
+      </section>
+
+    </div>
+    </main>
+
+    <footer><div class="wrap"><span>Microsegmentation Lab · Zero-Trust · Kubernetes NetworkPolicy</span><span id="ftTime"></span></div></footer>
+
+    <!-- Modal thêm / sửa -->
+    <div class="overlay" id="mProduct" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pmTitle">
+        <div class="modal-h"><h3 id="pmTitle">Thêm sản phẩm</h3><button class="icon-btn" data-close aria-label="Đóng"><svg class="i"><use href="#i-x"/></svg></button></div>
+        <form id="pForm" novalidate>
+          <label for="pName">Tên sản phẩm</label>
+          <input id="pName" maxlength="255" autocomplete="off" placeholder="VD: Màn hình MSI 24 inch">
+          <div class="err" id="eName"></div>
+          <label for="pPrice">Giá tiền (VNĐ)</label>
+          <input id="pPrice" type="number" step="any" min="0" inputmode="decimal" placeholder="VD: 8500000">
+          <div class="err" id="ePrice"></div>
+          <div class="hint" id="pHint"></div>
+          <div class="modal-f"><button type="button" class="btn ghost" data-close>Hủy</button><button type="submit" class="btn primary" id="pSubmit">Lưu</button></div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modal xác nhận xóa -->
+    <div class="overlay" id="mDelete" hidden>
+      <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="dmTitle">
+        <div class="wi c4"><svg class="i lg"><use href="#i-alert"/></svg></div>
+        <h3 id="dmTitle" style="margin:0 0 6px;font-size:18px">Xóa sản phẩm?</h3>
+        <p id="dmText"></p>
+        <div class="modal-f"><button type="button" class="btn ghost" data-close>Hủy</button><button type="button" class="btn danger" id="dmOk">Xóa</button></div>
+      </div>
+    </div>
+
+    <div id="toasts" aria-live="polite"></div>
+
+    <script>
+    'use strict';
+    /* ---------- tiện ích ---------- */
+    const $ = (s, r) => (r || document).querySelector(s);
+    const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const nf = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+    const vnd = n => nf.format(Number(n)) + ' ₫';
+    const fold = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+    const icon = (n, c) => '<svg class="i ' + (c || '') + '"><use href="#i-' + n + '"/></svg>';
+    function compact(n) {
+      n = Number(n);
+      if (n >= 1e9) return (n / 1e9).toFixed(1).replace('.', ',') + ' tỷ';
+      if (n >= 1e6) return (n / 1e6).toFixed(1).replace('.', ',') + ' tr';
+      if (n >= 1e3) return Math.round(n / 1e3) + ' k';
+      return String(Math.round(n));
+    }
+    function fmtDate(iso) {
+      const d = new Date(iso);
+      if (isNaN(d)) return '—';
+      return d.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+    function relTime(iso) {
+      const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+      if (isNaN(s)) return '—';
+      if (s < 60) return 'vừa xong';
+      if (s < 3600) return Math.floor(s / 60) + ' phút trước';
+      if (s < 86400) return Math.floor(s / 3600) + ' giờ trước';
+      return Math.floor(s / 86400) + ' ngày trước';
+    }
+    function fmtUptime(sec) {
+      sec = Number(sec) || 0;
+      const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+      return (d ? d + ' ngày ' : '') + (h ? h + ' giờ ' : '') + m + ' phút';
+    }
+    const AV = ['c1', 'c2', 'c3', 'c4'];
+    const avatar = it => '<div class="av ' + AV[it.id % AV.length] + '">' + esc((it.name.trim()[0] || '?').toUpperCase()) + '</div>';
+
+    async function api(path, opt) {
+      const o = Object.assign({ headers: { 'Content-Type': 'application/json' } }, opt || {});
+      let res;
+      try { res = await fetch(path, o); } catch (e) { throw new Error('Không kết nối được tới máy chủ'); }
+      let data = null;
+      try { data = await res.json(); } catch (e) { /* không có JSON */ }
+      if (!res.ok) {
+        const d = data && data.detail;
+        const msg = typeof d === 'string' ? d : (Array.isArray(d) && d[0] && d[0].msg) || ('Lỗi ' + res.status);
+        const err = new Error(msg); err.status = res.status; throw err;
+      }
+      return data;
+    }
+    function toast(msg, type) {
+      const t = document.createElement('div');
+      t.className = 'toast ' + (type || 'info');
+      t.innerHTML = '<div class="ti">' + icon(type === 'bad' ? 'alert' : 'check', 'sm') + '</div><div>' + esc(msg) + '</div>';
+      $('#toasts').appendChild(t);
+      setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 300); }, 3500);
+    }
+
+    /* ---------- trạng thái ---------- */
+    const state = { items: [], loading: true, error: null, q: '', min: '', max: '', sort: 'id:desc', page: 1, size: 10 };
+    let sys = { state: 'checking' };
+    let mxFilter = 'all';
+
+    const POLICIES = [
+      ['Bên ngoài', 'Frontend', 'TCP 80', 1, 'frontend-policy'],
+      ['Frontend', 'Backend', 'TCP 8000', 1, 'frontend-policy + backend-policy'],
+      ['Backend', 'Database', 'TCP 5432', 1, 'backend-policy + database-policy'],
+      ['Mọi pod', 'DNS (kube-dns)', 'UDP/TCP 53', 1, 'allow-dns-egress'],
+      ['Frontend', 'Database', 'TCP 5432', 0, 'default-deny-all'],
+      ['Pod lạ (app=rogue)', 'Backend', 'TCP 8000', 0, 'default-deny-all'],
+      ['Database', 'Mọi đích', 'Mọi cổng', 0, 'database-policy (egress: [])'],
+      ['Backend', 'Internet', 'Mọi cổng', 0, 'default-deny-all']
+    ];
+
+    /* ---------- dữ liệu ---------- */
+    async function loadItems(silent) {
+      if (!silent) { state.loading = true; renderAll(); }
+      try {
+        const data = await api('/items');
+        state.items = data.map(x => Object.assign({}, x, { price: Number(x.price) }));
+        state.error = null;
+      } catch (e) { state.error = e.message; }
+      state.loading = false;
+      renderAll();
+    }
+    function filtered() {
+      const q = fold(state.q.trim());
+      const min = state.min === '' ? null : Number(state.min);
+      const max = state.max === '' ? null : Number(state.max);
+      let r = state.items.filter(it =>
+        (!q || fold(it.name).includes(q)) && (min === null || it.price >= min) && (max === null || it.price <= max));
+      const parts = state.sort.split(':'), key = parts[0], dir = parts[1] === 'asc' ? 1 : -1;
+      r.sort((a, b) => key === 'name' ? dir * a.name.localeCompare(b.name, 'vi') : dir * (a[key] - b[key]));
+      return r;
+    }
+
+    /* ---------- hiển thị: sản phẩm ---------- */
+    function renderTable() {
+      const all = filtered();
+      const pages = Math.max(1, Math.ceil(all.length / state.size));
+      if (state.page > pages) state.page = pages;
+      const start = (state.page - 1) * state.size;
+      const rows = all.slice(start, start + state.size);
+      const tb = $('#tbody'), em = $('#empty');
+      $('#errBox').innerHTML = state.error
+        ? '<div class="banner">' + icon('alert') + '<span>' + esc(state.error) + '</span><button class="btn" id="retry">Thử lại</button></div>' : '';
+
+      if (state.loading) {
+        tb.innerHTML = Array.from({ length: 5 }, () => '<tr class="sk"><td><div style="width:24px"></div></td><td><div style="width:60%"></div></td><td><div style="width:90px"></div></td><td><div style="width:110px"></div></td><td></td></tr>').join('');
+        em.innerHTML = ''; $('#pag').style.display = 'none'; return;
+      }
+      if (!rows.length) {
+        tb.innerHTML = '';
+        const none = !state.items.length;
+        em.innerHTML = '<div class="empty"><div class="eb">' + icon(none ? 'box' : 'search', 'lg') + '</div><h4>' +
+          (none ? 'Chưa có sản phẩm nào' : 'Không tìm thấy kết quả') + '</h4><div>' +
+          (none ? 'Hãy thêm sản phẩm đầu tiên để bắt đầu.' : 'Thử đổi từ khóa hoặc xóa bộ lọc.') + '</div>' +
+          (none ? '<button class="btn primary" data-add>' + icon('plus', 'sm') + 'Thêm sản phẩm</button>' : '<button class="btn" id="emptyClear">Xóa bộ lọc</button>') + '</div>';
+        $('#pag').style.display = 'none'; return;
+      }
+      em.innerHTML = ''; $('#pag').style.display = 'flex';
+      tb.innerHTML = rows.map((it, i) =>
+        '<tr><td class="stt">' + (start + i + 1) + '</td>' +
+        '<td><div class="pn">' + avatar(it) + '<span title="' + esc(it.name) + '">' + esc(it.name) + '</span></div></td>' +
+        '<td class="pr">' + vnd(it.price) + '</td>' +
+        '<td class="dt">' + fmtDate(it.created_at) + '</td>' +
+        '<td class="ac"><button class="icon-btn edit" data-edit="' + it.id + '" aria-label="Sửa" title="Sửa">' + icon('edit', 'sm') + '</button>' +
+        '<button class="icon-btn danger" data-del="' + it.id + '" aria-label="Xóa" title="Xóa">' + icon('trash', 'sm') + '</button></td></tr>').join('');
+
+      $('#pInfo').textContent = 'Hiển thị ' + (start + 1) + '–' + (start + rows.length) + ' / ' + all.length + ' sản phẩm';
+      const nums = [];
+      for (let p = 1; p <= pages; p++) if (p === 1 || p === pages || Math.abs(p - state.page) <= 1) nums.push(p);
+      let h = '<button data-p="' + (state.page - 1) + '"' + (state.page === 1 ? ' disabled' : '') + ' aria-label="Trang trước">' + icon('left', 'sm') + '</button>';
+      let prev = 0;
+      nums.forEach(p => { if (p - prev > 1) h += '<span style="padding:0 4px;color:var(--muted)">…</span>'; h += '<button data-p="' + p + '"' + (p === state.page ? ' class="on"' : '') + '>' + p + '</button>'; prev = p; });
+      h += '<button data-p="' + (state.page + 1) + '"' + (state.page === pages ? ' disabled' : '') + ' aria-label="Trang sau">' + icon('right', 'sm') + '</button>';
+      $('#pg').innerHTML = h;
+
+      const parts = state.sort.split(':');
+      $$('th.s').forEach(th => {
+        const k = th.dataset.sort, act = parts[0] === k;
+        th.classList.toggle('act-s', act);
+        $('.ar', th).textContent = act ? (parts[1] === 'asc' ? '↑' : '↓') : '↕';
+      });
+    }
+
+    /* ---------- hiển thị: tổng quan ---------- */
+    function renderOverview() {
+      const it = state.items, n = it.length;
+      const total = it.reduce((s, x) => s + x.price, 0);
+      const top = it.reduce((m, x) => (!m || x.price > m.price ? x : m), null);
+      const k = [
+        ['box', 'c1', 'Tổng sản phẩm', String(n), n ? 'đang lưu trong database' : 'chưa có dữ liệu'],
+        ['coin', 'c2', 'Tổng giá trị', n ? vnd(total) : '—', 'tổng giá của mọi sản phẩm'],
+        ['trend', 'c3', 'Giá trung bình', n ? vnd(total / n) : '—', 'trên mỗi sản phẩm'],
+        ['star', 'c4', 'Đắt nhất', top ? vnd(top.price) : '—', top ? top.name : 'chưa có dữ liệu']
+      ];
+      $('#kpis').innerHTML = k.map(x => '<div class="card kpi"><div class="ic ' + x[1] + '">' + icon(x[0], 'lg') + '</div><div style="min-width:0"><div class="lb">' + x[2] + '</div><div class="vl">' + esc(x[3]) + '</div><div class="sb" title="' + esc(x[4]) + '">' + esc(x[4]) + '</div></div></div>').join('');
+
+      if (state.loading) { ['#chTop', '#chRecent', '#chHist'].forEach(s => $(s).innerHTML = '<div style="color:var(--muted)">Đang tải…</div>'); return; }
+      if (!n) { ['#chTop', '#chRecent', '#chHist'].forEach(s => $(s).innerHTML = '<div class="empty" style="padding:24px 0">Chưa có dữ liệu để thống kê.</div>'); $('#histCount').textContent = '0 sản phẩm'; return; }
+
+      const t8 = it.slice().sort((a, b) => b.price - a.price).slice(0, 8), mx = t8[0].price || 1;
+      $('#chTop').innerHTML = '<div class="bars">' + t8.map(x => '<div class="brow"><div class="n" title="' + esc(x.name) + '">' + esc(x.name) + '</div><div class="track"><div class="fill" style="width:' + Math.max(2, x.price / mx * 100).toFixed(1) + '%"></div></div><div class="v">' + compact(x.price) + '</div></div>').join('') + '</div>';
+
+      const rc = it.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 5);
+      $('#chRecent').innerHTML = '<ul class="recent">' + rc.map(x => '<li>' + avatar(x) + '<div class="m"><b>' + esc(x.name) + '</b><small>' + relTime(x.created_at) + '</small></div><b>' + compact(x.price) + '</b></li>').join('') + '</ul>';
+
+      const lo = Math.min.apply(null, it.map(x => x.price)), hi = Math.max.apply(null, it.map(x => x.price));
+      const B = hi === lo ? 1 : 5, step = (hi - lo) / B || 1, bk = Array.from({ length: B }, () => 0);
+      it.forEach(x => { let i = Math.floor((x.price - lo) / step); if (i >= B) i = B - 1; bk[i]++; });
+      const bm = Math.max.apply(null, bk) || 1;
+      $('#chHist').innerHTML = '<div class="hist">' + bk.map((c, i) => '<div class="hcol"><b>' + c + '</b><div class="hbar" style="height:' + (c / bm * 100).toFixed(1) + '%"></div><span>' + (B === 1 ? compact(lo) : compact(lo + i * step) + ' – ' + compact(lo + (i + 1) * step)) + '</span></div>').join('') + '</div>';
+      $('#histCount').textContent = n + ' sản phẩm';
+    }
+
+    /* ---------- hiển thị: bảo mật ---------- */
+    function renderSecurity() {
+      const s = sys, d = s.data || {};
+      const be = s.state === 'ok' || s.state === 'dbdown' || s.state === 'legacy';
+      const fe = s.state !== 'offline' && s.state !== 'checking';
+      const dbOk = s.state === 'ok';
+      const nodeSt = (ok, unk) => unk ? ['warn', 'Đang kiểm tra'] : ok ? ['ok', 'Hoạt động'] : ['bad', 'Lỗi'];
+      const chk = s.state === 'checking';
+      const nodes = [
+        ['globe', 'c1', 'Trình duyệt', 'Client', nodeSt(true, false), ''],
+        ['server', 'c2', 'Frontend', 'Nginx :80', nodeSt(fe, chk), s.rtt ? s.rtt + ' ms' : ''],
+        ['box', 'c3', 'Backend', 'FastAPI :8000', s.state === 'legacy' ? ['warn', 'Chạy bản cũ'] : nodeSt(be, chk), d.version ? 'v' + d.version : ''],
+        ['db', 'c4', 'Database', 'PostgreSQL :5432', s.state === 'legacy' ? ['warn', 'Chưa rõ'] : nodeSt(dbOk, chk), d.database && d.database.latency_ms != null ? nf.format(d.database.latency_ms) + ' ms' : '']
+      ];
+      $('#flow').innerHTML = nodes.map((n, i) =>
+        '<div class="node"><div class="ni ' + n[1] + '">' + icon(n[0], 'lg') + '</div><b>' + n[2] + '</b><small>' + n[3] + '</small><span class="st"><span class="dot ' + n[4][0] + '"></span>' + n[4][1] + '</span><span class="lat">' + (n[5] || '&nbsp;') + '</span></div>' +
+        (i < nodes.length - 1 ? '<div class="arrow">' + icon('arrow') + '</div>' : '')).join('');
+      const fp = $('#flowPill');
+      const all = s.state === 'ok';
+      fp.className = 'pill ' + (all ? 'ok' : s.state === 'checking' || s.state === 'legacy' ? 'warn' : 'bad');
+      fp.textContent = all ? 'Toàn bộ chuỗi hoạt động' : s.state === 'checking' ? 'Đang kiểm tra…' : s.state === 'legacy' ? 'Backend cần cập nhật' : 'Có thành phần lỗi';
+
+      const cells = s.state === 'legacy'
+        ? [['Backend API', 'Bản cũ (chưa có /status)'], ['Database', 'Chưa rõ'], ['Pod phục vụ', '—'], ['Cập nhật', 'Build image v3']]
+        : [['Backend API', be ? 'Hoạt động · ' + (s.rtt || 0) + ' ms' : (chk ? '…' : 'Không phản hồi')],
+           ['Database', d.database ? (d.database.ok ? 'Kết nối · ' + nf.format(d.database.latency_ms) + ' ms · ' + d.database.products + ' bản ghi' : 'Mất kết nối') : (chk ? '…' : '—')],
+           ['Pod phục vụ', d.hostname || '—'],
+           ['Thời gian chạy', d.uptime_seconds != null ? fmtUptime(d.uptime_seconds) : '—']];
+      $('#stats').innerHTML = cells.map(c => '<div class="stat"><small>' + c[0] + '</small><b>' + esc(c[1]) + '</b></div>').join('');
+    }
+    function renderMatrix() {
+      const rows = POLICIES.filter(r => mxFilter === 'all' || (mxFilter === 'allow') === !!r[3]);
+      $('#mxBody').innerHTML = rows.map(r =>
+        '<tr><td><b>' + esc(r[0]) + '</b></td><td>' + esc(r[1]) + '</td><td><span class="chip mono">' + esc(r[2]) + '</span></td><td><span class="pill ' + (r[3] ? 'ok' : 'bad') + '">' + (r[3] ? 'CHO PHÉP' : 'CHẶN') + '</span></td><td class="dt mono">' + esc(r[4]) + '</td></tr>').join('');
+      $$('#mxSeg button').forEach(b => b.classList.toggle('on', b.dataset.f === mxFilter));
+    }
+    function renderSys() {
+      const m = { ok: ['ok', 'Hệ thống ổn định'], legacy: ['warn', 'Hoạt động · backend bản cũ'], dbdown: ['bad', 'Database mất kết nối'], backend_down: ['bad', 'Backend không phản hồi'], offline: ['bad', 'Mất kết nối'], checking: ['', 'Đang kiểm tra…'] }[sys.state];
+      $('#sysPill').className = 'sys ' + m[0];
+      $('#sysText').textContent = m[1];
+      renderSecurity();
+    }
+    function renderAll() { renderTable(); renderOverview(); }
+
+    /* ---------- kiểm tra hệ thống ---------- */
+    async function checkStatus() {
+      const t0 = performance.now();
+      try {
+        const r = await fetch('/status', { cache: 'no-store' });
+        const rtt = Math.round(performance.now() - t0);
+        if (r.status === 404) sys = { state: 'legacy', rtt };
+        else if (r.status >= 500) sys = { state: 'backend_down', rtt };
+        else if (!r.ok) sys = { state: 'backend_down', rtt };
+        else { const d = await r.json(); sys = { state: d.database && d.database.ok ? 'ok' : 'dbdown', rtt, data: d }; }
+      } catch (e) { sys = { state: 'offline' }; }
+      renderSys();
+    }
+
+    /* ---------- modal ---------- */
+    let editId = null, delId = null, lastFocus = null;
+    function openModal(id) { lastFocus = document.activeElement; $(id).hidden = false; }
+    function closeModals() { $$('.overlay').forEach(o => o.hidden = true); if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+    function openProduct(item) {
+      editId = item ? item.id : null;
+      $('#pmTitle').textContent = item ? 'Sửa sản phẩm #' + item.id : 'Thêm sản phẩm';
+      $('#pSubmit').textContent = item ? 'Lưu thay đổi' : 'Thêm sản phẩm';
+      $('#pName').value = item ? item.name : '';
+      $('#pPrice').value = item ? item.price : '';
+      $('#eName').textContent = ''; $('#ePrice').textContent = '';
+      updateHint();
+      openModal('#mProduct');
+      setTimeout(() => $('#pName').focus(), 30);
+    }
+    function updateHint() {
+      const v = parseFloat($('#pPrice').value);
+      $('#pHint').textContent = v > 0 ? '≈ ' + vnd(v) : '';
+    }
+    async function submitProduct(e) {
+      e.preventDefault();
+      const name = $('#pName').value.trim(), price = parseFloat($('#pPrice').value);
+      let ok = true;
+      $('#eName').textContent = ''; $('#ePrice').textContent = '';
+      if (!name) { $('#eName').textContent = 'Vui lòng nhập tên sản phẩm.'; ok = false; }
+      else if (name.length > 255) { $('#eName').textContent = 'Tên tối đa 255 ký tự.'; ok = false; }
+      if (!(price > 0)) { $('#ePrice').textContent = 'Giá phải lớn hơn 0.'; ok = false; }
+      if (!ok) return;
+      const btn = $('#pSubmit'); btn.disabled = true;
+      try {
+        if (editId === null) {
+          await api('/items', { method: 'POST', body: JSON.stringify({ name, price }) });
+          state.sort = 'id:desc'; $('#fSort').value = 'id:desc'; state.page = 1;
+          toast('Đã thêm sản phẩm “' + name + '”', 'ok');
+        } else {
+          await api('/items/update', { method: 'POST', body: JSON.stringify({ id: editId, name, price }) });
+          toast('Đã cập nhật sản phẩm #' + editId, 'ok');
+        }
+        closeModals();
+        await loadItems(true);
+      } catch (err) {
+        const legacy = err.status === 404 && err.message === 'Not Found';
+        toast(legacy ? 'Backend chưa hỗ trợ sửa sản phẩm (cần build image v3)' : err.message, 'bad');
+      } finally { btn.disabled = false; }
+    }
+    function askDelete(id) {
+      const it = state.items.find(x => x.id === id); if (!it) return;
+      delId = id;
+      $('#dmText').innerHTML = 'Bạn sắp xóa <b>' + esc(it.name) + '</b> (' + vnd(it.price) + '). Hành động này không thể hoàn tác.';
+      openModal('#mDelete');
+      setTimeout(() => $('#dmOk').focus(), 30);
+    }
+    async function doDelete() {
+      const btn = $('#dmOk'); btn.disabled = true;
+      try {
+        await api('/items/delete', { method: 'POST', body: JSON.stringify({ id: delId }) });
+        toast('Đã xóa sản phẩm', 'ok');
+        closeModals();
+        await loadItems(true);
+      } catch (err) { toast(err.message, 'bad'); }
+      finally { btn.disabled = false; }
+    }
+
+    /* ---------- xuất CSV ---------- */
+    function exportCsv() {
+      const rows = filtered();
+      if (!rows.length) { toast('Không có dữ liệu để xuất', 'info'); return; }
+      const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+      const csv = '\ufeff' + ['id,name,price,created_at'].concat(rows.map(r => [r.id, q(r.name), r.price, q(r.created_at)].join(','))).join('\r\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = 'san-pham-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+      toast('Đã xuất ' + rows.length + ' sản phẩm ra CSV', 'ok');
+    }
+
+    /* ---------- điều hướng & sự kiện ---------- */
+    const TABS = ['overview', 'products', 'security'];
+    function showTab() {
+      let t = location.hash.replace('#', '');
+      if (TABS.indexOf(t) < 0) t = 'overview';
+      TABS.forEach(x => $('#v-' + x).classList.toggle('on', x === t));
+      $$('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === t));
+      if (t === 'security') checkStatus();
+    }
+    function setTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      try { localStorage.setItem('theme', t); } catch (e) { /* bỏ qua */ }
+      $('#themeBtn').innerHTML = icon(t === 'dark' ? 'sun' : 'moon');
+    }
+    function debounce(fn, ms) { let t; return function () { clearTimeout(t); t = setTimeout(fn, ms); }; }
+    function resetFilters() {
+      state.q = state.min = state.max = ''; state.page = 1;
+      $('#fQ').value = $('#fMin').value = $('#fMax').value = '';
+      renderTable();
+    }
+
+    document.addEventListener('click', e => {
+      const t = e.target.closest('button, a'); if (!t) return;
+      if (t.hasAttribute('data-add')) return openProduct(null);
+      if (t.hasAttribute('data-close')) return closeModals();
+      if (t.dataset.edit) { const it = state.items.find(x => x.id === Number(t.dataset.edit)); if (it) openProduct(it); return; }
+      if (t.dataset.del) return askDelete(Number(t.dataset.del));
+      if (t.dataset.p) { state.page = Number(t.dataset.p); renderTable(); return; }
+      if (t.id === 'retry') return loadItems();
+      if (t.id === 'emptyClear' || t.id === 'fClear') return resetFilters();
+      if (t.id === 'mxSeg' || t.dataset.f) { mxFilter = t.dataset.f; return renderMatrix(); }
+    });
+    $$('.overlay').forEach(o => o.addEventListener('mousedown', e => { if (e.target === o) closeModals(); }));
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeModals();
+      if (e.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && $('#v-products').classList.contains('on')) { e.preventDefault(); $('#fQ').focus(); }
+    });
+    $('#pForm').addEventListener('submit', submitProduct);
+    $('#pPrice').addEventListener('input', updateHint);
+    $('#dmOk').addEventListener('click', doDelete);
+    $('#btnCsv').addEventListener('click', exportCsv);
+    $('#ovRefresh').addEventListener('click', () => { loadItems(); toast('Đã làm mới dữ liệu', 'info'); });
+    $('#secRefresh').addEventListener('click', () => { sys = { state: 'checking' }; renderSys(); checkStatus(); });
+    $('#themeBtn').addEventListener('click', () => setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'));
+    const onFilter = debounce(() => { state.q = $('#fQ').value; state.min = $('#fMin').value; state.max = $('#fMax').value; state.page = 1; renderTable(); }, 180);
+    ['#fQ', '#fMin', '#fMax'].forEach(s => $(s).addEventListener('input', onFilter));
+    $('#fSort').addEventListener('change', e => { state.sort = e.target.value; state.page = 1; renderTable(); });
+    $('#fSize').addEventListener('change', e => { state.size = Number(e.target.value); state.page = 1; renderTable(); });
+    $$('th.s').forEach(th => th.addEventListener('click', () => {
+      const k = th.dataset.sort, cur = state.sort.split(':');
+      state.sort = k + ':' + (cur[0] === k && cur[1] === 'desc' ? 'asc' : 'desc');
+      const sel = $('#fSort'); sel.value = Array.from(sel.options).some(o => o.value === state.sort) ? state.sort : sel.value;
+      state.page = 1; renderTable();
+    }));
+    window.addEventListener('hashchange', showTab);
+
+    /* ---------- khởi động ---------- */
+    setTheme(document.documentElement.getAttribute('data-theme') || 'dark');
+    $('#ftTime').textContent = 'Cập nhật ' + new Date().toLocaleString('vi-VN');
+    renderMatrix(); renderSys(); showTab(); loadItems(); checkStatus();
+    setInterval(checkStatus, 15000);
+    </script>
     </body>
     </html>

@@ -1,0 +1,10 @@
+# Cluster kind tắt CNI mặc định để cài Cilium (hỗ trợ NetworkPolicy L7 theo HTTP method/path)
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+nodes:
+- role: control-plane
+  extraPortMappings:
+  - containerPort: 30080   # NodePort của frontend
+    hostPort: 30081        # mở ở http://localhost:30081 (tránh trùng cổng 30080 của cluster chính)

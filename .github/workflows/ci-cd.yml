@@ -18,6 +18,7 @@ env:
   KIND_VERSION: v0.24.0
   CALICO_VERSION: v3.28.2
   CILIUM_VERSION: 1.16.3
+  TRIVY_IMAGE: aquasec/trivy:latest
 
 jobs:
   # ---------------------------------------------------------------
@@ -70,41 +71,30 @@ jobs:
         echo "UID trong container: $uid"
         test "$uid" != "0"
 
+    # Chạy Trivy bằng Docker image chính thức (không phụ thuộc tag của GitHub Action)
     - name: Trivy - quét bí mật bị lộ trong mã nguồn
-      uses: aquasecurity/trivy-action@0.28.0
-      with:
-        scan-type: fs
-        scan-ref: .
-        scanners: secret
-        skip-files: "k8s/secret.example.yaml,.env.example"
-        exit-code: '1'
+      run: |
+        docker run --rm -v "$PWD":/work -w /work "$TRIVY_IMAGE" fs \
+          --scanners secret \
+          --skip-files k8s/secret.example.yaml,.env.example \
+          --exit-code 1 .
 
     - name: Trivy - báo cáo lỗ hổng image (HIGH, CRITICAL)
-      uses: aquasecurity/trivy-action@0.28.0
-      with:
-        image-ref: microsegmentation-lab-backend:ci
-        format: table
-        severity: HIGH,CRITICAL
-        ignore-unfixed: true
-        exit-code: '0'
+      run: |
+        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 \
+          microsegmentation-lab-backend:ci
 
     - name: Trivy - chặn pipeline nếu có lỗ hổng CRITICAL đã có bản vá
-      uses: aquasecurity/trivy-action@0.28.0
-      with:
-        image-ref: microsegmentation-lab-backend:ci
-        format: table
-        severity: CRITICAL
-        ignore-unfixed: true
-        exit-code: '1'
+      run: |
+        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \
+          --severity CRITICAL --ignore-unfixed --exit-code 1 \
+          microsegmentation-lab-backend:ci
 
     - name: Trivy - quét cấu hình (K8s manifest, Dockerfile, Compose)
-      uses: aquasecurity/trivy-action@0.28.0
-      with:
-        scan-type: config
-        scan-ref: .
-        format: table
-        severity: HIGH,CRITICAL
-        exit-code: '0'
+      run: |
+        docker run --rm -v "$PWD":/work -w /work "$TRIVY_IMAGE" config \
+          --severity HIGH,CRITICAL --exit-code 0 .
 
   # ---------------------------------------------------------------
   # 2. Kiểm thử NetworkPolicy L3/L4 trên kind + Calico
